@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-10
+
+### Added
+- **SQLite storage**: `SqliteSyncStore`, built on `sqflite_common`. Pass the
+  SQLite factory your app already uses (`sqflite` on mobile and macOS,
+  `sqflite_common_ffi` on desktop and in tests, the ffi web factory on web), or
+  share an open database with `SqliteSyncStore.fromDatabase`. Indexed by
+  status and entity; payloads are stored as JSON.
+- **Dependency cycle detection**: `enqueue(dependsOn: ...)` now throws an
+  `ArgumentError` naming the cycle (for example `b/1 -> a/1 -> b/1`) instead
+  of queueing tasks that would wait for each other forever.
+  `QueueScheduler.findDependencyCycle` exposes the check.
+- **Store contract tests**: the same 8 tests run against `InMemorySyncStore`,
+  `HiveSyncStore` and `SqliteSyncStore` (83 tests in total).
+- **Continuous integration**: a GitHub Actions workflow checks formatting,
+  analysis, tests and `pub publish --dry-run` on the latest dependencies, and
+  analysis and tests on the oldest allowed ones.
+
+### Changed
+- Raised minimum dependency versions to releases that compile on current
+  Flutter: `cloud_firestore >=5.0.0` (was 4.0.0) and
+  `connectivity_plus >=6.0.4` (was 6.0.0).
+- New dependency: `sqflite_common` (pure Dart, no native code).
+
+### Migration from 0.2.x
+- Apps still on `cloud_firestore` 4.x must upgrade to 5.x or later.
+- No API changes. Hive queues are unaffected; switching an app from Hive to
+  SQLite does not move queued tasks, so let the Hive queue drain first.
+
 ## [0.2.0] - 2026-11-14
 
 ### Added

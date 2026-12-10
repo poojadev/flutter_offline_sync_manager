@@ -62,6 +62,46 @@ class QueueScheduler {
     return ready.take(limit).toList();
   }
 
+  /// Returns the dependency cycle that adding [incoming] would create, as the
+  /// chain of entity keys from [incoming] back to itself, or null if there
+  /// is none.
+  ///
+  /// A cycle (A waits for B, B waits for A) would block every task in it
+  /// forever, so the manager rejects such tasks at enqueue time.
+  static List<String>? findDependencyCycle(
+    Iterable<SyncTask> allTasks,
+    SyncTask incoming,
+  ) {
+    final edges = <String, Set<String>>{};
+    void addEdges(SyncTask t) {
+      for (final dep in t.dependsOn) {
+        if (dep.key != t.entityKey) {
+          edges.putIfAbsent(t.entityKey, () => {}).add(dep.key);
+        }
+      }
+    }
+
+    for (final t in allTasks) {
+      if (t.isOutstanding) addEdges(t);
+    }
+    addEdges(incoming);
+
+    final start = incoming.entityKey;
+    final visited = <String>{};
+    List<String>? walk(String node, List<String> path) {
+      for (final next in edges[node] ?? const <String>{}) {
+        if (next == start) return [...path, next];
+        if (visited.add(next)) {
+          final found = walk(next, [...path, next]);
+          if (found != null) return found;
+        }
+      }
+      return null;
+    }
+
+    return walk(start, [start]);
+  }
+
   /// Aggregated status of one entity, from its outstanding tasks.
   static EntitySyncStatus entityStatus(Iterable<SyncTask> tasksOfEntity) {
     var result = EntitySyncStatus.synced;

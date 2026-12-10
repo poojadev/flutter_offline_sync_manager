@@ -209,6 +209,30 @@ void main() {
         ['post_p1_create', 'post_p1_create', 'comment_c1_create']);
   });
 
+  test('rejects dependency cycles and keeps the queue unchanged', () async {
+    final m = build();
+    await m.enqueue(
+        entityType: 'a',
+        entityId: '1',
+        operation: SyncOperation.create,
+        payload: const {},
+        dependsOn: const [EntityRef('b', '1')]);
+    await expectLater(
+      m.enqueue(
+          entityType: 'b',
+          entityId: '1',
+          operation: SyncOperation.create,
+          payload: const {},
+          dependsOn: const [EntityRef('a', '1')]),
+      throwsA(isA<ArgumentError>()
+          .having((e) => e.message, 'message', contains('b/1 -> a/1 -> b/1'))),
+    );
+    expect(store.length, 1);
+    // The lock is released: later calls still work.
+    await put(m, 'n1', SyncOperation.create);
+    expect(store.length, 2);
+  });
+
   test('higher-priority tasks are sent first', () async {
     final m = build(config: const SyncConfig(batchSize: 1));
     await put(m, 'low', SyncOperation.create, {}, SyncPriority.low);

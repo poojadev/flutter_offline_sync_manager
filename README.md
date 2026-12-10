@@ -32,7 +32,7 @@ This package solves all of these problems with a **deterministic, crash-safe que
 ## Features
 
 ### Core Engine
-- **Persistent sync queue** using Hive (survives app restarts), optionally **encrypted at rest**
+- **Persistent sync queue** in **Hive** or **SQLite** (survives app restarts); Hive can be **encrypted at rest**
 - **Deterministic task IDs** prevent duplicate syncs
 - **Queue compaction**: create + update + update becomes a single request, and create + delete never touches the network *(new in 0.2)*
 - **Edit-while-syncing safety**: an edit made during an in-flight request is never marked as synced by the older acknowledgment *(new in 0.2)*
@@ -81,7 +81,7 @@ This package solves all of these problems with a **deterministic, crash-safe que
 
 ```yaml
 dependencies:
-  flutter_offline_sync_manager: ^0.2.0
+  flutter_offline_sync_manager: ^0.3.0
   hive: ^2.2.3
   hive_flutter: ^1.1.0
 ```
@@ -90,13 +90,13 @@ dependencies:
 
 This package includes adapters for Firestore, REST, and GraphQL. If you use any of these adapters, you must also add the corresponding backend SDK to your app's `pubspec.yaml`:
 
-- **For Firestore adapter:** Add `cloud_firestore` (compatible with `>=4.0.0 <6.0.0`)
+- **For Firestore adapter:** Add `cloud_firestore` (compatible with `>=5.0.0 <8.0.0`)
 - **For REST/GraphQL adapters:** Add `http` (compatible with `>=0.13.0 <2.0.0`)
 
 Example for Firestore usage:
 ```yaml
 dependencies:
-  flutter_offline_sync_manager: ^0.2.0
+  flutter_offline_sync_manager: ^0.3.0
   hive: ^2.2.3
   hive_flutter: ^1.1.0
   cloud_firestore: ^5.0.0  # Your app's version
@@ -373,6 +373,41 @@ final manager = OfflineSyncManager(store: InMemorySyncStore(), adapter: adapter)
 ```
 
 See the [CHANGELOG](CHANGELOG.md) for migration notes from 0.1.x.
+
+---
+
+## Choosing storage: Hive or SQLite *(new in 0.3)*
+
+The queue lives behind the `SyncStore` interface, so the engine works the same
+with any of the built-in stores:
+
+| Store | Best for |
+|---|---|
+| `HiveSyncStore` | Default. Pure Dart, no setup, optional AES encryption. |
+| `SqliteSyncStore` | Apps that already use SQLite, want the queue in the same database file, or prefer SQL tooling for inspecting it. |
+| `InMemorySyncStore` | Tests and previews (not persistent). |
+
+`SqliteSyncStore` is built on `sqflite_common`, so you pass in the SQLite
+factory your app already uses. The package does not force a native plugin on you:
+
+```dart
+// Android, iOS, macOS: add `sqflite` to your app.
+import 'package:sqflite/sqflite.dart' show databaseFactory;
+
+final store = SqliteSyncStore(databaseFactory: databaseFactory);
+await store.initialize();
+
+// Windows / Linux / tests: add `sqflite_common_ffi`.
+//   sqfliteFfiInit();
+//   SqliteSyncStore(databaseFactory: databaseFactoryFfi);
+
+// Or share a database your app already has open:
+final shared = SqliteSyncStore.fromDatabase(appDb, tableName: 'sync_queue');
+```
+
+Payloads are stored as JSON in SQLite, so they must contain JSON values only
+(convert `DateTime` to an ISO-8601 string first). Moving from Hive to SQLite
+does not migrate queued tasks: sync the Hive queue empty before switching.
 
 ---
 

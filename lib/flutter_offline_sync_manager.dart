@@ -24,6 +24,7 @@ export 'src/manager/offline_sync_manager.dart';
 export 'src/store/sync_store.dart';
 export 'src/store/hive_sync_store.dart';
 export 'src/store/in_memory_sync_store.dart';
+export 'src/store/sqlite_sync_store.dart';
 
 // Adapter abstraction
 export 'src/adapter/sync_adapter.dart';
