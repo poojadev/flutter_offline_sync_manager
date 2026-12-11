@@ -35,5 +35,5 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  sqflite_common_ffi: ^2.4.7
+  sqflite_common_ffi: ">=2.3.0 <3.0.0"
 
