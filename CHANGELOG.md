@@ -5,6 +5,68 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.3.0] - 2026-12-11
+
+SQLite storage, Android background sync that actually syncs, and dependency
+cycle detection. Tested in CI on both the newest and the oldest allowed
+dependency versions.
+
+### Added
+- **SQLite storage**: `SqliteSyncStore`, built on `sqflite_common`. Pass the
+  SQLite factory your app already uses (`sqflite` on mobile and macOS,
+  `sqflite_common_ffi` on desktop and in tests, the ffi web factory on web),
+  or share an open database with `SqliteSyncStore.fromDatabase`. Indexed by
+  status and entity; payloads are stored as JSON.
+- **Android background sync**: `OfflineSyncWorker.handle(...)` runs the queue
+  from a WorkManager job. The app passes a top-level
+  `@pragma('vm:entry-point')` dispatcher to
+  `BackgroundSyncManager(androidDispatcher: ...)`. Each run has a 9-minute
+  budget and asks WorkManager to retry, with exponential backoff, when it was
+  offline, timed out or could not open the store.
+- **Sync when back online, even after the app is closed**:
+  `BackgroundSyncManager.requestSyncWhenOnline()` queues a one-off WorkManager
+  job with a network constraint.
+- **Foreground handoff**: `OfflineSyncWorker.attachForeground(manager)` makes a
+  background job that starts while the app is running hand its work to the
+  app's manager, so two isolates never write the same queue. A stale
+  registration is detected within 3 seconds and the job syncs on its own.
+- **Dependency cycle detection**: `enqueue(dependsOn: ...)` throws an
+  `ArgumentError` naming the cycle (for example `b/1 -> a/1 -> b/1`) instead
+  of queueing tasks that would wait for each other forever.
+  `QueueScheduler.findDependencyCycle` exposes the check.
+- **Store contract tests**: the same 8 tests run against `InMemorySyncStore`,
+  `HiveSyncStore` and `SqliteSyncStore`. 98 tests in total.
+- **Continuous integration**: GitHub Actions checks formatting, analysis,
+  tests and `pub publish --dry-run` on the latest dependencies, and analysis
+  and tests on the oldest allowed ones.
+
+### Changed
+- Minimum dependency versions raised to releases that compile on current
+  Flutter: `cloud_firestore >=5.0.0` (was 4.0.0) and
+  `connectivity_plus >=6.0.4` (was 6.0.0).
+- New dependency: `sqflite_common` (pure Dart, no native code).
+- Periodic background work is updated in place
+  (`ExistingPeriodicWorkPolicy.update`) instead of cancelled and registered
+  again, so calling `enable()` on every app start no longer resets the
+  schedule.
+- `BackgroundSyncManager.adapterFactory` is now optional; only iOS uses it.
+
+### Fixed
+- **Android background sync never synced**: the WorkManager job was a
+  placeholder that woke the app every 15 minutes and returned without
+  touching the queue.
+
+### Migration from 0.2.x
+- Apps still on `cloud_firestore` 4.x must upgrade to 5.x or later.
+- Android background sync needs the new `androidDispatcher` (see
+  `doc/background_sync.md`). Without one, debug builds fail an assert and
+  release builds skip registration.
+- No other API changes. Hive queues are unaffected. Switching an app from
+  Hive to SQLite does not move queued tasks, so let the Hive queue drain
+  first.
+
 ## [0.2.0] - 2026-11-14
 
 ### Added
@@ -94,3 +156,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Offline-first sync engine with crash-safety and restart-safety
 - Background sync, retry logic, conflict resolution
 - REST, Firestore, and GraphQL adapters
+
+[Unreleased]: https://github.com/poojadev/flutter_offline_sync_manager/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/poojadev/flutter_offline_sync_manager/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/poojadev/flutter_offline_sync_manager/compare/v0.1.2...v0.2.0
+[0.1.2]: https://github.com/poojadev/flutter_offline_sync_manager/compare/v0.1.1...v0.1.2
+[0.1.1]: https://github.com/poojadev/flutter_offline_sync_manager/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/poojadev/flutter_offline_sync_manager/releases/tag/v0.1.0

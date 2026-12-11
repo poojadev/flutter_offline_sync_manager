@@ -247,7 +247,8 @@ class OfflineSyncManager {
   ///
   /// [priority] controls send order across entities. [dependsOn] holds this
   /// task back until the listed entities are fully synced, e.g. a comment
-  /// that depends on its post.
+  /// that depends on its post. Throws an [ArgumentError] if [dependsOn] would
+  /// create a cycle with tasks already in the queue.
   ///
   /// If [dirtyTracker] is provided and has dirty state for this entity,
   /// only dirty fields will be synced (partial update).
@@ -294,7 +295,20 @@ class OfflineSyncManager {
     );
 
     final plan = await _lock.run(() async {
-      final forEntity = (await _store.getAllTasks())
+      final all = await _store.getAllTasks();
+      if (dependsOn.isNotEmpty) {
+        final cycle = QueueScheduler.findDependencyCycle(all, incoming);
+        if (cycle != null) {
+          final readable = cycle.map((k) => k.replaceAll('\u0000', '/'));
+          throw ArgumentError.value(
+            dependsOn,
+            'dependsOn',
+            'would create a dependency cycle (${readable.join(' -> ')}), '
+                'which would block these tasks forever',
+          );
+        }
+      }
+      final forEntity = all
           .where((t) => t.entityKey == incoming.entityKey && t.isOutstanding)
           .toList();
       final plan = QueueCompactor.plan(

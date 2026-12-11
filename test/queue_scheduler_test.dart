@@ -122,4 +122,25 @@ void main() {
         ]),
         EntitySyncStatus.failed);
   });
+
+  group('QueueScheduler.findDependencyCycle', () {
+    test('finds a direct and an indirect cycle', () {
+      final a = task('a', '1', SyncOperation.create,
+          dependsOn: const [EntityRef('b', '1')]);
+      final b = task('b', '1', SyncOperation.create,
+          dependsOn: const [EntityRef('c', '1')]);
+      final c = task('c', '1', SyncOperation.create,
+          dependsOn: const [EntityRef('a', '1')]);
+      expect(QueueScheduler.findDependencyCycle([a, b], c), isNotNull);
+      expect(QueueScheduler.findDependencyCycle([a], b), isNull);
+    });
+
+    test('ignores synced tasks and self references', () {
+      final a = task('a', '1', SyncOperation.create,
+          status: SyncStatus.synced, dependsOn: const [EntityRef('b', '1')]);
+      final b = task('b', '1', SyncOperation.create,
+          dependsOn: const [EntityRef('a', '1'), EntityRef('b', '1')]);
+      expect(QueueScheduler.findDependencyCycle([a], b), isNull);
+    });
+  });
 }

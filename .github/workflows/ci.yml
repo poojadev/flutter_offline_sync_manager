@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  latest:
+    name: Analyze and test (latest dependencies)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Install SQLite (for SqliteSyncStore tests)
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+      - run: flutter pub get
+      - name: Check formatting
+        run: dart format --output=none --set-exit-if-changed lib test example/lib
+      - name: Analyze package (strict)
+        run: flutter analyze lib test
+      - name: Analyze example (infos allowed)
+        # The newest Flutter flags package:flutter/material.dart as deprecated;
+        # the example keeps it so it still runs on older Flutter versions.
+        run: flutter analyze --no-fatal-infos example
+      - run: flutter test
+      - name: Validate package for pub.dev
+        run: flutter pub publish --dry-run
+
+  minimum:
+    name: Analyze and test (oldest allowed dependencies)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Install SQLite (for SqliteSyncStore tests)
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+      - name: Resolve the oldest allowed direct dependencies
+        # `platform` is only a transitive dependency; its oldest release no
+        # longer compiles on current Dart, and real apps always get a newer one.
+        run: |
+          flutter pub downgrade
+          flutter pub upgrade platform
+      - run: flutter analyze lib test
+      - run: flutter test
