@@ -17,8 +17,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ArgumentError` naming the cycle (for example `b/1 -> a/1 -> b/1`) instead
   of queueing tasks that would wait for each other forever.
   `QueueScheduler.findDependencyCycle` exposes the check.
+- **Working Android background sync**: until now the WorkManager job was a
+  placeholder that woke the app and returned without syncing. Apps now pass a
+  top-level `@pragma('vm:entry-point')` dispatcher that calls
+  `OfflineSyncWorker.handle(...)` to `BackgroundSyncManager(androidDispatcher:)`.
+  The job builds the manager in the background isolate, syncs within a
+  9-minute budget and tells WorkManager to retry (with exponential backoff)
+  when it was offline, timed out or could not open the store.
+- **Sync when back online, even after the app is closed**:
+  `BackgroundSyncManager.requestSyncWhenOnline()` queues a one-off WorkManager
+  job with a network constraint.
+- **Foreground handoff**: `OfflineSyncWorker.attachForeground(manager)` lets a
+  background job that starts while the app is running ask the app's own
+  manager to sync, instead of opening the same queue from a second isolate.
+  A stale registration (app isolate gone) is detected within 3 seconds and
+  the job syncs on its own.
 - **Store contract tests**: the same 8 tests run against `InMemorySyncStore`,
-  `HiveSyncStore` and `SqliteSyncStore` (83 tests in total).
+  `HiveSyncStore` and `SqliteSyncStore`. 98 tests in total.
 - **Continuous integration**: a GitHub Actions workflow checks formatting,
   analysis, tests and `pub publish --dry-run` on the latest dependencies, and
   analysis and tests on the oldest allowed ones.
@@ -28,10 +43,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Flutter: `cloud_firestore >=5.0.0` (was 4.0.0) and
   `connectivity_plus >=6.0.4` (was 6.0.0).
 - New dependency: `sqflite_common` (pure Dart, no native code).
+- Periodic work is updated in place (`ExistingPeriodicWorkPolicy.update`)
+  instead of being cancelled and registered again, so re-registering on
+  every app start no longer resets the schedule.
+- `BackgroundSyncManager.adapterFactory` is now optional; it is only used on
+  iOS.
 
 ### Migration from 0.2.x
 - Apps still on `cloud_firestore` 4.x must upgrade to 5.x or later.
-- No API changes. Hive queues are unaffected; switching an app from Hive to
+- Android background sync did nothing before, so it needs the new
+  `androidDispatcher` (see `doc/background_sync.md`). Without one, debug
+  builds fail an assert and release builds skip registration.
+- No other API changes. Hive queues are unaffected; switching an app from Hive to
   SQLite does not move queued tasks, so let the Hive queue drain first.
 
 ## [0.2.0] - 2026-11-14

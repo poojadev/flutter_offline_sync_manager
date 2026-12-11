@@ -53,20 +53,96 @@ Uses **background fetch** for background execution.
 
 ## Configuration
 
-### Basic Setup
+### Android setup
+
+WorkManager runs the job in a new Dart isolate, which cannot see your app's
+objects or closures. You give it a **top-level** function that builds
+everything it needs:
 
 ```dart
-final backgroundManager = BackgroundSyncManager(
+// main.dart, at the top level (not inside a class or a closure)
+@pragma('vm:entry-point')
+void offlineSyncDispatcher() {
+  OfflineSyncWorker.handle(() async {
+    final store = SqliteSyncStore(databaseFactory: databaseFactory);
+    await store.initialize();
+    return OfflineSyncManager(
+      store: store,
+      adapter: RestSyncAdapter(config: myRestConfig),
+    );
+  });
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  final syncManager = OfflineSyncManager(store: store, adapter: adapter);
+
+  // While the app is running, background jobs hand their work to this
+  // manager instead of opening the queue from a second isolate.
+  final handle = OfflineSyncWorker.attachForeground(syncManager);
+
+  final background = BackgroundSyncManager(
+    androidDispatcher: offlineSyncDispatcher,
+    backgroundConfig: BackgroundSyncConfig.enabled(
+      minInterval: const Duration(minutes: 30),
+    ),
+  );
+  await background.enable(); // safe to call on every start
+
+  runApp(MyApp(syncManager: syncManager));
+}
+```
+
+Build the same store (same database path or Hive box) and the same adapter in
+the dispatcher as in `main`. Anything the adapter needs, such as an auth
+token, must be read from storage there; it cannot be passed in.
+
+**Sync as soon as the network is back, even after the app is closed:**
+
+```dart
+await syncManager.enqueue(...);
+if (!await connectivity.isOnline()) {
+  await background.requestSyncWhenOnline();
+}
+```
+
+Repeated calls while one request is pending are ignored.
+
+**What the job returns to WorkManager**
+
+| Outcome | Result | WorkManager does |
+| --- | --- | --- |
+| Sync ran (even if some tasks failed) | `true` | Waits for the next period; failed tasks keep their own backoff |
+| Offline, paused or circuit breaker open | `false` | Retries with exponential backoff from 30 s |
+| Store or adapter could not be built | `false` | Retries |
+| Still running after 9 minutes | `false` | Retries; unconfirmed tasks stay pending (at-least-once) |
+
+If the app schedules its own WorkManager tasks, pass `onOtherTask` to
+`OfflineSyncWorker.handle`, because an app can register only one dispatcher.
+
+**Which store to use with background sync.** SQLite is safer: it locks the
+database file, so two isolates can open it. Hive is not built for
+multi-isolate access. The foreground handoff covers the usual case (app open
+while the job fires), but if you use Hive, keep the app's box closed while
+the app is in the background.
+
+### iOS setup
+
+iOS background fetch calls back into the running app, so closures work:
+
+```dart
+final background = BackgroundSyncManager(
+  androidDispatcher: offlineSyncDispatcher,
   adapterFactory: () async => MySyncAdapter(),
   storeFactory: () async => HiveSyncStore(),
-  backgroundConfig: BackgroundSyncConfig.enabled(
-    minInterval: Duration(minutes: 15),
-    requiresNetwork: true,
-  ),
+  backgroundConfig: BackgroundSyncConfig.enabled(),
 );
-
-await backgroundManager.enable();
+await background.enable();
 ```
+
+iOS only runs this while the app is suspended in memory, not after it has
+been terminated.
 
 ### Configuration Options
 
@@ -80,12 +156,12 @@ await backgroundManager.enable();
 
 ### Android (WorkManager)
 
-1. App registers periodic work with WorkManager
-2. WorkManager schedules work based on constraints
-3. When work executes, calls background sync service
-4. Service initializes Hive in background isolate
-5. Service creates sync manager and calls `sync()`
-6. Results are persisted back to Hive
+1. `enable()` registers periodic work with WorkManager (updated in place on later calls)
+2. WorkManager schedules it based on the constraints (network, charging, battery)
+3. When the job runs, Android starts your `offlineSyncDispatcher` in a new isolate
+4. `OfflineSyncWorker` first asks a running app to sync (foreground handoff)
+5. If no app answers, it calls your factory, runs one `sync()` and disposes the manager
+6. The result tells WorkManager whether to retry
 
 ### iOS (Background Fetch)
 
@@ -175,7 +251,9 @@ debugController.events.listen((event) {
 ### Background Sync Failing
 
 - Check adapter implementation
-- Verify Hive initialization in background isolate
+- Check that the dispatcher builds the same store (path, box name) as `main`
+- Check that the dispatcher is top-level and has `@pragma('vm:entry-point')`;
+  without the pragma, release builds strip it and the job crashes
 - Check error handling in background service
 - Review logs (if available)
 

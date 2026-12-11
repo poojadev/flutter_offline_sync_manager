@@ -51,7 +51,7 @@ This package solves all of these problems with a **deterministic, crash-safe que
 - **Task time-to-live**, **pause / resume**, and debounced **sync-on-enqueue** *(new in 0.2)*
 - **Connectivity awareness** (only syncs when online)
 - **App lifecycle hooks** (syncs on resume)
-- **Background sync** (best-effort, OS-compliant)
+- **Background sync** (best-effort, OS-compliant): Android WorkManager jobs that really sync, a "sync when back online" request that works after the app is closed, and a handoff to the running app so two isolates never write the same queue
 
 ### Conflict Resolution
 - **Multiple strategies** (last-write-wins, server-wins, client-wins, field-merge)

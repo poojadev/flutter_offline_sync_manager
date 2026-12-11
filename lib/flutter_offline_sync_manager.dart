@@ -53,6 +53,7 @@ export 'src/background/background_sync_config.dart';
 export 'src/background/background_sync_controller.dart';
 export 'src/background/background_sync_service.dart';
 export 'src/background/background_sync_manager.dart';
+export 'src/background/offline_sync_worker.dart';
 
 // Field-level dirty tracking (Step 5)
 export 'src/dirty_tracking/dirty_field.dart';
